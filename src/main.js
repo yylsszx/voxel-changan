@@ -21,8 +21,10 @@ import { UI } from './ui.js';
 import { Sound } from './sound.js';
 import { Particles } from './particles.js';
 import { loadSave, readEdits, writeSave, clearSave } from './save.js';
+import { detectTouchMode, TouchControls } from './touch.js';
 
 const qs = new URLSearchParams(location.search);
+const IS_TOUCH = detectTouchMode(qs);   // ?touch=1 强制 / ?touch=0 禁用 / 自动探测
 
 // ═══════════ 0. 纹理先行（世界生成依赖平均色） ═══════════
 const atlasCanvas = buildAtlas();
@@ -42,7 +44,7 @@ try {
   if (note) note.style.display = 'flex';
   throw e;
 }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75));
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH ? 1.5 : 1.75));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -82,9 +84,15 @@ const world = new World(scene, mats, edits);
 
 const settings = Object.assign({
   dist: VIEW.def, quality: 'high', timeSpeed: 1, fov: 75, volume: 0.6,
+  touchSens: 1, autoJump: IS_TOUCH,
 }, saveData?.settings || {});
 if (qs.get('quality')) settings.quality = qs.get('quality');
 if (qs.get('dist')) settings.dist = +qs.get('dist');
+// 移动端默认均衡档：中阴影 + 6 区块视距（可在菜单中调高）
+if (IS_TOUCH && !saveData?.settings) {
+  settings.dist = Math.min(settings.dist, 6);
+  settings.quality = 'mid';
+}
 world.viewDist = settings.dist;
 
 const sound = new Sound();
@@ -113,6 +121,7 @@ const player = new Player(world, camera, {
   onPick: () => { sound.ui(); dirty = true; },
   onStep: (kind) => { if (kind === 'step') sound.step(); else sound.jump(); },
 });
+player.autoJump = !!settings.autoJump;
 
 if (saveData?.pos) {
   player.pos = { ...saveData.pos };
@@ -132,7 +141,7 @@ scene.add(hl);
 // ═══════════ 6. UI ═══════════
 let dirty = false;
 const ui = new UI({
-  world, player, sky, sound, settings, saveData,
+  world, player, sky, sound, settings, saveData, isTouch: IS_TOUCH,
   onNewGame: () => {
     if (saveData && !confirm('已有营造存档，重新开始将覆盖之。确定？')) return;
     clearSave();
@@ -153,12 +162,14 @@ const ui = new UI({
   },
   applySettings: applySettings,
 });
+player.hotbar = ui.hotbar;   // 玩家交互（放置/采集）需要快捷栏引用（UI 先于本行创建完毕）
 function applySettings() {
   world.viewDist = settings.dist;
   sky.timeSpeed = settings.timeSpeed;
   camera.fov = settings.fov;
   camera.updateProjectionMatrix();
   sound.setVolume(settings.volume);
+  player.autoJump = !!settings.autoJump;
   const q = QUALITY[settings.quality] || QUALITY.high;
   sky.setQuality(q);
   renderer.shadowMap.enabled = q.shadows;
@@ -168,7 +179,10 @@ function applySettings() {
   dirty = true;
 }
 
-// ═══════════ 7. 后处理 ═══════════
+// ═══════════ 7. 触屏操控 ═══════════
+const touch = new TouchControls({ player, ui, sound, settings });
+
+// ═══════════ 8. 后处理 ═══════════
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.6, 0.85);
@@ -234,6 +248,9 @@ function frame() {
 
   const playing = ui.state === 'playing' || ui.state === 'paused' || ui.state === 'inventory' || ui.state === 'journal';
 
+  // 触控层仅在【触屏模式】的游玩状态显示（桌面页不渲染，避免遮挡鼠标与无谓合成开销）
+  touch.setEnabled(IS_TOUCH && !loading && ui.state === 'playing');
+
   if (playing && !loading) {
     if (ui.state === 'playing') player.update(dt);
     world.update(player.pos.x, player.pos.z, 6);
@@ -296,7 +313,7 @@ addEventListener('beforeunload', () => {
 if (qs.get('debug') === '1') {
   window.THREE = THREE;   // 供自动化探针使用
   window.VC = {
-    world, player, sky, ui, mats, renderer, camera, scene,
+    world, player, sky, ui, mats, renderer, camera, scene, touch,
     teleport(x, y, z, yaw, pitch) { player.teleport(x, y, z, yaw ?? 0, pitch ?? 0); },
     setTime(t) { sky.time = t; },
     getBlock: (x, y, z) => world.getBlock(x, y, z),

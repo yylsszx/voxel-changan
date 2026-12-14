@@ -19,11 +19,11 @@
 }
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
-html, body { width: 100%; height: 100%; overflow: hidden; background: var(--ink); }
-body { font-family: var(--font-ui); color: var(--paper); -webkit-font-smoothing: antialiased; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: var(--ink); overscroll-behavior: none; }
+body { font-family: var(--font-ui); color: var(--paper); -webkit-font-smoothing: antialiased; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 button { font-family: inherit; cursor: pointer; }
 
-#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; touch-action: none; }
 #vignette {
   position: fixed; inset: 0; pointer-events: none; z-index: 5;
   background: radial-gradient(ellipse at center, transparent 58%, rgba(10, 7, 4, 0.38) 100%);
@@ -90,7 +90,7 @@ button { font-family: inherit; cursor: pointer; }
 .load-tip { margin-top: 18px; font-size: 13px; color: rgba(236, 225, 200, 0.45); letter-spacing: 0.1em; line-height: 1.7; }
 
 /* ───────── HUD ───────── */
-#hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+#hud { position: fixed; inset: 0; pointer-events: none; z-index: 25; }
 #hud[hidden] { display: none; }
 #crosshair {
   position: absolute; left: 50%; top: 50%; width: 18px; height: 18px;
@@ -111,7 +111,7 @@ button { font-family: inherit; cursor: pointer; }
   border-left: 3px solid var(--gold); white-space: pre;
 }
 #hint {
-  position: absolute; right: 14px; bottom: 12px; font-size: 12px;
+  position: absolute; right: 14px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); font-size: 12px;
   color: rgba(236, 225, 200, 0.5); letter-spacing: 0.06em;
   background: rgba(12, 9, 6, 0.35); padding: 5px 10px; border-radius: 3px;
 }
@@ -146,10 +146,10 @@ button { font-family: inherit; cursor: pointer; }
 
 /* ───────── 快捷栏 ───────── */
 #hotbar {
-  position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
   display: flex; gap: 5px; padding: 6px;
   background: rgba(12, 9, 6, 0.55); border: 1px solid rgba(212, 175, 55, 0.35); border-radius: 6px;
-  pointer-events: auto;
+  pointer-events: auto; touch-action: manipulation;
 }
 .slot {
   width: 48px; height: 48px; position: relative;
@@ -269,21 +269,118 @@ button { font-family: inherit; cursor: pointer; }
 
 /* Toast 提示（右下） */
 #save-toast {
-  position: fixed; right: 18px; bottom: 60px; z-index: 35; pointer-events: none;
+  position: fixed; right: calc(18px + env(safe-area-inset-right, 0px)); bottom: calc(72px + env(safe-area-inset-bottom, 0px)); z-index: 35; pointer-events: none;
   font-size: 13px; color: var(--gold); letter-spacing: 0.15em;
   background: rgba(12, 9, 6, 0.7); border: 1px solid rgba(212, 175, 55, 0.35);
   padding: 9px 16px; border-radius: 4px; opacity: 0; transition: opacity 0.4s;
+  max-width: min(86vw, 30em); text-align: center;
 }
 
-/* 移动端提示 */
-#mobile-note {
-  position: fixed; inset: auto 0 0 0; z-index: 45; text-align: center;
-  background: rgba(176, 58, 46, 0.85); color: #fff; font-size: 12px;
-  padding: 8px; letter-spacing: 0.1em; display: none;
+/* ───────── 触屏操控 ───────── */
+#touch-layer {
+  position: fixed; inset: 0; z-index: 12;
+  touch-action: none;
+  -webkit-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
 }
-@media (pointer: coarse) {
-  #mobile-note { display: block; }
-  #hint { display: none; }
+#touch-layer[hidden] { display: none; }
+
+/* 浮动摇杆 */
+#joy-base {
+  position: fixed; width: 128px; height: 128px; border-radius: 50%;
+  background: rgba(12, 9, 6, 0.34);
+  border: 2px solid rgba(212, 175, 55, 0.42);
+  box-shadow: inset 0 0 18px rgba(212, 175, 55, 0.1), 0 4px 24px rgba(0, 0, 0, 0.45);
+  pointer-events: none; z-index: 13;
+}
+#joy-thumb {
+  position: absolute; left: 50%; top: 50%;
+  width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(236, 225, 200, 0.55), rgba(236, 225, 200, 0.14));
+  border: 1px solid rgba(212, 175, 55, 0.6);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
+}
+
+/* 动作按钮簇（右下） */
+#touch-btns {
+  position: fixed;
+  right: calc(16px + env(safe-area-inset-right, 0px));
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  width: 262px; height: 232px;
+  pointer-events: none; z-index: 14;
+}
+.tbtn {
+  position: absolute; border-radius: 50%;
+  width: 60px; height: 60px;
+  display: flex; align-items: center; justify-content: center;
+  font-family: var(--font-display); font-size: 22px; color: var(--paper);
+  background: rgba(18, 14, 9, 0.5);
+  border: 1px solid rgba(212, 175, 55, 0.45);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(2px);
+  pointer-events: auto; touch-action: none;
+  transition: transform 0.08s ease, background 0.12s ease;
+}
+.tbtn.pressed {
+  background: rgba(176, 58, 46, 0.6); border-color: var(--cinnabar-bright); color: #fff;
+  transform: scale(0.92);
+}
+.tbtn.sm { width: 48px; height: 48px; font-size: 18px; }
+.tbtn.big { width: 78px; height: 78px; font-size: 26px; }
+.tbtn.on { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 14px rgba(212, 175, 55, 0.55); }
+#tb-jump { right: 0; bottom: 0; }
+#tb-break { right: 94px; bottom: 18px; }
+#tb-place { right: 6px; bottom: 110px; }
+#tb-down  { right: 176px; bottom: 0; }
+#tb-pick  { right: 102px; bottom: 106px; }
+#tb-fly   { right: 6px; bottom: 178px; }
+
+/* 竖屏时按钮簇上移，避开快捷栏 */
+@media (orientation: portrait) {
+  #touch-btns { bottom: calc(168px + env(safe-area-inset-bottom, 0px)); }
+}
+
+/* HUD 快捷键（右上） */
+#hud-btns {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 8px;
+  z-index: 14; pointer-events: none;
+}
+#hud-btns button {
+  pointer-events: auto;
+  width: 42px; height: 42px; border-radius: 6px;
+  font-family: var(--font-display); font-size: 17px; color: var(--paper);
+  background: rgba(18, 14, 9, 0.5);
+  border: 1px solid rgba(212, 175, 55, 0.4);
+  touch-action: manipulation;
+}
+#hud-btns button:active { background: rgba(176, 58, 46, 0.5); }
+
+/* 触屏模式专属规则 */
+body.touch #hint { display: none; }
+body.touch #minimap {
+  left: calc(14px + env(safe-area-inset-left, 0px)); right: auto;
+}
+body.touch #minimap-label {
+  left: calc(154px + env(safe-area-inset-left, 0px)); right: auto;
+}
+.touch-only { display: none; }
+body.touch .touch-only { display: block; }
+body.touch .touch-help { display: block; }
+.touch-help { display: none; }   /* 桌面端默认隐藏触屏章节，触屏模式显示 */
+
+/* 小屏适配 */
+@media (max-width: 560px) {
+  .slot { width: 38px; height: 38px; }
+  .slot .slot-num { display: none; }
+  #hotbar { gap: 4px; padding: 5px; }
+  #held-name { bottom: calc(64px + env(safe-area-inset-bottom, 0px)); font-size: 15px; }
+  #poi-toast .poi-name { font-size: 22px; }
+  #poi-toast .poi-sub { font-size: 12px; }
+  .inv-box #inv-grid { grid-template-columns: repeat(auto-fill, 56px); }
+  .inv-icon { width: 48px; height: 48px; }
 }
 
 /* 老旧浏览器 */

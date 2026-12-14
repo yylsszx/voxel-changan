@@ -67,6 +67,8 @@ export class UI {
   constructor(ctx) {
     this.ctx = ctx;                     // { world, player, sky, sound, settings, save, particles }
     this.state = 'title';
+    this.isTouch = !!ctx.isTouch;
+    if (this.isTouch) document.body.classList.add('touch');
     this.visited = new Set(ctx.saveData?.visited || []);
     this.expectUnlock = false;
     this.hudHidden = false;
@@ -101,9 +103,13 @@ export class UI {
   }
 
   lockPointer() {
+    if (this.isTouch) return;            // 触屏无指针锁定，由 TouchControls 接管
     const c = $('scene');
     this.expectUnlock = false;
-    c.requestPointerLock?.();
+    try {
+      const p = c.requestPointerLock?.();
+      if (p && p.catch) p.catch(() => { });   // 自动启动等无手势场景会被拒绝，静默即可
+    } catch { /* 浏览器不支持 */ }
   }
 
   // ───────── 标题与加载 ─────────
@@ -138,8 +144,25 @@ export class UI {
   enterGame() {
     this.hide('loading'); this.show('hud');
     this.state = 'playing';
-    this.lockPointer();
+    if (this.isTouch) {
+      // 首次触屏提示 / 横屏建议
+      let hinted = false;
+      try { hinted = !!localStorage.getItem('vc-touch-hint'); } catch { }
+      if (!hinted) {
+        try { localStorage.setItem('vc-touch-hint', '1'); } catch { }
+        this.toast('左侧滑动移动 · 右侧拖动环视 · 长按挖掘 · 轻点放置', 5200);
+      } else if (matchMedia('(orientation: portrait)').matches) {
+        this.toast('建议横屏游览长安', 3000);
+      }
+    } else {
+      this.lockPointer();
+    }
     // 若无法锁定（如触屏），仍可运行
+  }
+
+  toggleMinimap() {
+    this.minimapOn = !this.minimapOn;
+    $('minimap').hidden = !this.minimapOn;
   }
 
   // ───────── 模态开关 ─────────
@@ -196,8 +219,7 @@ export class UI {
           else this.openModal('journal');
           break;
         case 'KeyM': {
-          this.minimapOn = !this.minimapOn;
-          $('minimap').hidden = !this.minimapOn;
+          this.toggleMinimap();
           break;
         }
         case 'F1': e.preventDefault(); this.hudHidden = !this.hudHidden; $('hud').style.visibility = this.hudHidden ? 'hidden' : 'visible'; break;
@@ -212,6 +234,7 @@ export class UI {
 
     // 失锁 → 暂停
     document.addEventListener('pointerlockchange', () => {
+      if (this.isTouch) return;                       // 触屏无锁定，不触发自动暂停
       const locked = document.pointerLockElement === $('scene');
       if (!locked && this.state === 'playing' && !this.expectUnlock) {
         this.state = 'paused';
@@ -220,8 +243,9 @@ export class UI {
       this.expectUnlock = false;
     });
 
-    // 暂停时点画面继续
+    // 暂停时点画面继续（触屏时弹窗覆盖画面，此项仅桌面生效）
     $('scene').addEventListener('mousedown', () => {
+      if (this.isTouch) return;
       if (this.state === 'paused') { this.hide('pause'); this.state = 'playing'; this.lockPointer(); }
     });
 
@@ -251,6 +275,22 @@ export class UI {
     const vol = $('set-vol');
     vol.value = Math.round(S.volume * 100); $('set-vol-val').textContent = vol.value;
     vol.oninput = () => { S.volume = +vol.value / 100; $('set-vol-val').textContent = vol.value; this.ctx.applySettings(); };
+
+    // ── 触屏设置（仅触屏模式显示） ──
+    const tsens = $('set-tsens');
+    if (tsens) {
+      tsens.value = S.touchSens ?? 1;
+      $('set-tsens-val').textContent = (+tsens.value).toFixed(1);
+      tsens.oninput = () => {
+        S.touchSens = +tsens.value;
+        $('set-tsens-val').textContent = (+tsens.value).toFixed(1);
+      };
+    }
+    const aj = $('set-autojump');
+    if (aj) {
+      aj.checked = !!S.autoJump;
+      aj.onchange = () => { S.autoJump = aj.checked; this.ctx.applySettings(); };
+    }
   }
 
   // ───────── 物品图鉴 ─────────

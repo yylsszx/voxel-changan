@@ -130,7 +130,7 @@ const POIS = [
 ];
 for (const [name, x, y, z, yaw, pitch, t] of POIS) {
   await page.evaluate(`VC.setTime(${t}); VC.teleport(${x}, ${y}, ${z}, ${yaw}, ${pitch})`);
-  await page.waitForTimeout(hero ? 1400 : 700);
+  await page.waitForTimeout(hero ? 1400 : 1300);
   const s = await pxStats();
   ok(`远眺${name}`, +s.std > 5, `mean=${s.mean} std=${s.std}`);
   if (hero) await page.screenshot({ path: `${SHOTS}/hero-${name}.png` });
@@ -163,9 +163,124 @@ if (hero) {
   await heroPage.close();
 }
 
+console.log('── 触屏适配（移动端模拟） ──');
+// 先记下桌面页帧率并关闭之，释放软渲染资源（多页并存会致后台页 rAF 节流）
+const finalFps = await page.evaluate('VC.stats().fps');
+await page.close();
+{
+  const touchCtx = await browser.newContext({
+    viewport: { width: 844, height: 390 },        // 手机横屏（DPR 取 1 以免软渲染过慢）
+    hasTouch: true, isMobile: true, deviceScaleFactor: 1,
+  });
+  const tp = await touchCtx.newPage();
+  tp.on('console', (m) => { if (m.type() === 'error') errors.push('[触屏] ' + m.text()); });
+  tp.on('pageerror', (e) => errors.push('[触屏] PAGEERROR: ' + e.message));
+  await tp.goto(`${BASE}/?debug=1&auto=1&fresh=1&quality=low&dist=4&t=8&touch=1&pdb=1`, { waitUntil: 'domcontentloaded' });
+  try {
+    await tp.waitForFunction('window.__VCREADY === true', null, { timeout: 180000 });
+    ok('触屏载入完成', true);
+  } catch {
+    ok('触屏载入完成', false, '180 秒超时');
+    await touchCtx.close();
+  }
+  if (!failures.includes('触屏载入完成')) {
+    await tp.waitForTimeout(700);
+
+    // 1) 触控层与按钮
+    const tui = await tp.evaluate(`(() => ({
+      layer: !document.getElementById('touch-layer').hidden,
+      body: document.body.classList.contains('touch'),
+      btns: ['tb-jump','tb-break','tb-place','tb-fly','tb-pick','tb-down','hb-menu','hb-inv','hb-journal','hb-map']
+        .every(id => document.getElementById(id) !== null),
+      touchOnly: getComputedStyle(document.querySelector('.touch-only')).display,
+      desktopHintHidden: getComputedStyle(document.getElementById('hint')).display === 'none',
+    }))()`);
+    ok('触控层自动启用', tui.layer && tui.body && tui.touchOnly !== 'none', JSON.stringify(tui));
+    ok('触屏按钮齐全', tui.btns);
+    ok('桌面键位提示已隐去', tui.desktopHintHidden);
+
+    // 指针事件分发助手
+    await tp.evaluate(`window.__d = (type, id, x, y, target) => {
+      const el = document.getElementById(target || 'touch-layer');
+      el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, isPrimary: true }));
+    }`);
+
+    // 2) 虚拟摇杆：先落稳再上推前进（双重断言：持杆速度 + 位移）
+    await tp.evaluate(`VC.teleport(0.5, 40.01, 306.5, 0, 0);`);
+    await tp.waitForTimeout(600);
+    const posA = await tp.evaluate('VC.stats().pos');
+    await tp.evaluate(`__d('pointerdown', 7, 169, 273); __d('pointermove', 7, 169, 223);`);
+    const joyAxis = await tp.evaluate('VC.player.touch.f.toFixed(2)');
+    await tp.waitForTimeout(1400);
+    const joyVel = await tp.evaluate('+VC.player.vel.z.toFixed(1)');
+    await tp.waitForTimeout(1600);
+    const posB = await tp.evaluate(`__d('pointerup', 7, 169, 223); VC.stats().pos`);
+    ok('摇杆轴向正确', +joyAxis > 0.8, `f=${joyAxis}`);
+    ok('持杆产生前进速度', joyVel < -1, `vel.z=${joyVel}`);
+    ok('摇杆推动前进', posB.z < posA.z - 1.0, `${posA.z.toFixed(1)} → ${posB.z.toFixed(1)}`);
+    const joyRest = await tp.evaluate('VC.player.touch.f + "|" + document.getElementById("joy-base").hidden');
+    ok('摇杆松手复位', joyRest === '0|true', joyRest);
+
+    // 3) 轻点放置 + 长按挖掘（先落稳消除惯性，避免目标格漂移）
+    await tp.evaluate(`VC.teleport(0.5, 40.01, 306.5, 0, 0); VC.player.vel = { x: 0, y: 0, z: 0 };`);
+    await tp.waitForTimeout(900);
+    await tp.evaluate(`VC.player.pitch = -0.72;`);
+    await tp.waitForTimeout(900);
+    const aim = await tp.evaluate('VC.target()');
+    ok('准星可及地面', !!aim, JSON.stringify(aim));
+    if (aim) {
+      const cell = `${aim.px},${aim.py},${aim.pz}`;
+      await tp.evaluate(`__d('pointerdown', 8, 506, 117); __d('pointerup', 8, 506, 117);`);   // 轻点
+      const placedId = await tp.evaluate(`VC.getBlock(${cell})`);
+      ok('轻点放置方块', placedId !== 0, `id=${placedId}`);
+
+      await tp.evaluate(`__d('pointerdown', 9, 520, 136);`);                                   // 长按
+      await tp.waitForTimeout(1100);
+      const holding = await tp.evaluate('VC.player.touch.breaking');
+      const brokeId = await tp.evaluate(`VC.getBlock(${cell})`);
+      await tp.evaluate(`__d('pointerup', 9, 520, 136);`);
+      ok('长按激活挖掘', holding === true && brokeId === 0, `holding=${holding} id=${brokeId}`);
+      const afterUp = await tp.evaluate('VC.player.touch.breaking');
+      ok('松手停止挖掘', afterUp === false);
+    }
+
+    // 4) 飞行：翔键起飞 → 降键显示 → 双击跃键落地
+    await tp.evaluate(`document.getElementById('tb-fly').click();`);
+    let flyState = await tp.evaluate(`({fly: VC.player.fly, down: !document.getElementById('tb-down').hidden})`);
+    ok('翔键一键起飞', flyState.fly === true && flyState.down === true, JSON.stringify(flyState));
+    await tp.evaluate(`__d('pointerdown', 11, 800, 330, 'tb-jump'); __d('pointerup', 11, 800, 330, 'tb-jump');`);
+    await tp.evaluate(`__d('pointerdown', 12, 800, 330, 'tb-jump'); __d('pointerup', 12, 800, 330, 'tb-jump');`);
+    flyState = await tp.evaluate('({fly: VC.player.fly, down: !document.getElementById(\'tb-down\').hidden})');
+    ok('双击跃键落地', flyState.fly === false && flyState.down === false, JSON.stringify(flyState));
+
+    // 5) 菜单：☰ 暂停 → 恢复
+    await tp.evaluate(`document.getElementById('hb-menu').click();`);
+    const paused = await tp.evaluate(`({state: VC.ui.state, shown: !document.getElementById('pause').hidden, sens: !!document.getElementById('set-tsens'), autojump: !!document.getElementById('set-autojump')})`);
+    ok('触屏呼出菜单', paused.state === 'paused' && paused.shown);
+    ok('菜单含触屏设置项', paused.sens && paused.autojump);
+    await tp.evaluate(`document.getElementById('btn-resume').click();`);
+    const resumed = await tp.evaluate('VC.ui.state');
+    ok('触屏恢复游戏', resumed === 'playing');
+
+    // 6) 图鉴：hb-inv 打开 → 点选物材回填快捷栏
+    await tp.evaluate(`document.getElementById('hb-inv').click();`);
+    const invOpen = await tp.evaluate(`!document.getElementById('inventory').hidden`);
+    await tp.evaluate(`document.querySelector('#inv-grid .inv-item:nth-child(3)').click();`);
+    const invSel = await tp.evaluate(`({state: VC.ui.state, cur: VC.ui.hotbar.current()})`);
+    ok('触屏图鉴选取物材', invOpen && invSel.state === 'playing' && invSel.cur > 0, JSON.stringify(invSel));
+
+    // 7) 舆图按钮
+    await tp.evaluate(`document.getElementById('hb-map').click();`);
+    const mapOn = await tp.evaluate(`!document.getElementById('minimap').hidden`);
+    ok('触屏开关舆图', mapOn);
+
+    await tp.screenshot({ path: `${SHOTS}/touch-test.png` });
+    await touchCtx.close();
+  }
+}
+
 console.log('── 汇总 ──');
-const fps = await page.evaluate('VC.stats().fps');
-console.log(`  FPS(headless软渲染): ${fps} · chunks: ${st0.chunks}`);
+console.log(`  FPS(headless软渲染): ${finalFps} · chunks: ${st0.chunks}`);
 if (errors.length) {
   console.log('  控制台错误:');
   const uniq = [...new Set(errors)];

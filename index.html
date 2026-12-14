@@ -2,9 +2,12 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>方块长安 · Voxel Chang'an</title>
-<meta name="description" content="在方块世界重建大唐长安：程序化生成的百万体素城市，含大明宫、大雁塔、东西市、曲江池等二十余处地标。Three.js 高级光影，纯静态零依赖。">
+<meta name="description" content="在方块世界重建大唐长安：程序化生成的百万体素城市，含大明宫、大雁塔、东西市、曲江池等二十余处地标。Three.js 高级光影，纯静态零依赖，支持触屏游玩。">
+<meta name="theme-color" content="#17130e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='4' width='24' height='24' fill='%23b03a2e'/%3E%3Crect x='4' y='4' width='24' height='5' fill='%23d4af37'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/style.css">
 <script type="importmap">
@@ -60,6 +63,26 @@
   <canvas id="minimap" width="132" height="132" hidden></canvas>
 </div>
 
+<!-- ══════════ 触屏操控（触屏设备自动显示） ══════════ -->
+<div id="touch-layer" hidden>
+  <div id="joy-base" hidden><div id="joy-thumb"></div></div>
+  <div id="touch-btns">
+    <button id="tb-place" class="tbtn" aria-label="持续放置">砌</button>
+    <button id="tb-break" class="tbtn" aria-label="持续挖掘">掘</button>
+    <button id="tb-down" class="tbtn" aria-label="飞行下降" hidden>降</button>
+    <button id="tb-pick" class="tbtn sm" aria-label="采集所指">采</button>
+    <button id="tb-fly" class="tbtn sm" aria-label="切换飞行">翔</button>
+    <button id="tb-jump" class="tbtn big" aria-label="跳跃，双击起飞">跃</button>
+  </div>
+  <div id="hud-btns">
+    <button id="hb-menu" aria-label="菜单">☰</button>
+    <button id="hb-inv" aria-label="物材图鉴">材</button>
+    <button id="hb-journal" aria-label="长安图志">志</button>
+    <button id="hb-map" aria-label="舆图">舆</button>
+    <button id="hb-fs" aria-label="全屏" hidden>⛶</button>
+  </div>
+</div>
+
 <!-- ══════════ 物品栏（物品图鉴） ══════════ -->
 <div id="inventory" class="modal" hidden>
   <div class="modal-box inv-box">
@@ -113,6 +136,19 @@
           <tr><td>Esc</td><td>菜单（时间/画质/存档）</td></tr>
         </table>
       </div>
+      <div class="touch-help">
+        <h3>触屏游历</h3>
+        <table class="keys">
+          <tr><td>左半屏滑杆</td><td>移动（推至边缘疾行）</td></tr>
+          <tr><td>右半屏拖动</td><td>环顾四周</td></tr>
+          <tr><td>轻点画面</td><td>放置手中物材</td></tr>
+          <tr><td>长按画面</td><td>持续挖掘所指方块</td></tr>
+          <tr><td>掘 · 砌 · 采</td><td>持续挖掘 · 持续放置 · 采集</td></tr>
+          <tr><td>跃 / 翔</td><td>跳跃（双击起飞）· 飞行开关</td></tr>
+          <tr><td>降</td><td>飞行时下降（翔键落地）</td></tr>
+          <tr><td>☰ 材 志 舆 ⛶</td><td>菜单 · 图鉴 · 图志 · 舆图 · 全屏</td></tr>
+        </table>
+      </div>
     </div>
   </div>
 </div>
@@ -164,6 +200,10 @@
           <input type="range" id="set-fov" min="55" max="100" step="1"></label>
         <label>音量 <span id="set-vol-val">60</span>
           <input type="range" id="set-vol" min="0" max="100" step="5"></label>
+        <label class="touch-only">触屏灵敏度 <span id="set-tsens-val">1.0</span>
+          <input type="range" id="set-tsens" min="0.4" max="2.2" step="0.1"></label>
+        <label class="touch-only">自动跳跃（遇台阶自动翻越）
+          <input type="checkbox" id="set-autojump" style="margin-top:6px"></label>
       </div>
     </div>
   </div>
