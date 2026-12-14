@@ -41,6 +41,37 @@ await page.evaluate('VC.teleport(0, 42, 280, 0, 0)');
 await page.waitForTimeout(8000);
 const visited = await page.evaluate('VC.visited()');
 console.log(`  ${visited.includes('mingde') ? '✓' : '✗'} 图志触发: ${visited.join(',')}`);
+await page.close();   // 关闭桌面页，避免后台 rAF 节流与软渲染资源争抢
+
+// 触屏模式远程核验（桌面上下文强制 ?touch=1）
+const touchCtx = await browser.newContext({
+  viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1,
+});
+const tp = await touchCtx.newPage();
+tp.on('console', (m) => { if (m.type() === 'error') errors.push('[触屏] ' + m.text()); });
+tp.on('pageerror', (e) => errors.push('[触屏] PAGEERROR: ' + e.message));
+await tp.goto(`${BASE}/?debug=1&auto=1&fresh=1&quality=low&dist=4&t=8&touch=1&pdb=1`, { waitUntil: 'domcontentloaded' });
+try {
+  await tp.waitForFunction('window.__VCREADY === true', null, { timeout: 240000 });
+  console.log('  ✓ 线上触屏模式载入完成');
+  await tp.evaluate(`VC.teleport(0.5, 40.01, 306.5, 0, 0);`);
+  await tp.waitForTimeout(500);
+  await tp.evaluate(`window.__d = (type, id, x, y, target) => {
+    const el = document.getElementById(target || 'touch-layer');
+    el.dispatchEvent(new PointerEvent(type, { pointerId: id, pointerType: 'touch', clientX: x, clientY: y, bubbles: true, isPrimary: true }));
+  }`);
+  await tp.evaluate(`__d('pointerdown', 7, 169, 273); __d('pointermove', 7, 169, 223);`);
+  await tp.waitForTimeout(2000);
+  const zAfter = await tp.evaluate(`__d('pointerup', 7, 169, 223); VC.stats().pos.z`);
+  console.log(`  ${zAfter < 305.5 ? '✓' : '✗'} 线上摇杆驱动移动: z=${zAfter.toFixed(1)}`);
+  const uiOn = await tp.evaluate(`!document.getElementById('touch-layer').hidden && document.body.classList.contains('touch')`);
+  console.log(`  ${uiOn ? '✓' : '✗'} 线上触控层自动启用`);
+  await tp.screenshot({ path: 'screenshots/live-smoke-touch.png' });
+} catch {
+  console.log('  ✗ 线上触屏模式载入超时');
+  errors.push('触屏模式载入超时');
+}
+await touchCtx.close();
 
 console.log(`  ${errors.length === 0 ? '✓' : '✗'} 控制台错误: ${errors.length} 条${errors.length ? ' → ' + errors[0].slice(0,150) : ''}`);
 await browser.close();
