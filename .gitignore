@@ -1,0 +1,11 @@
+node_modules/
+.wrangler/
+*.log
+.DS_Store
+.env*
+screenshots/diag-*.png
+screenshots/cfg-*.png
+screenshots/forensic-*.png
+screenshots/test-*.png
+screenshots/truth-*.png
+screenshots/sky-*.png
