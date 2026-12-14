@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>方块长安 · Voxel Chang'an</title>
+<meta name="description" content="在方块世界重建大唐长安：程序化生成的百万体素城市，含大明宫、大雁塔、东西市、曲江池等二十余处地标。Three.js 高级光影，纯静态零依赖。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='4' y='4' width='24' height='24' fill='%23b03a2e'/%3E%3Crect x='4' y='4' width='24' height='5' fill='%23d4af37'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three/build/three.module.js",
+    "three/addons/": "/vendor/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div id="vignette"></div>
+
+<!-- ══════════ 标题屏 ══════════ -->
+<div id="title" class="screen">
+  <div class="title-inner">
+    <div class="seal">長安</div>
+    <h1>方块长安</h1>
+    <p class="sub">VOXEL&nbsp;CHANG'AN&nbsp;·&nbsp;大唐体素营造志</p>
+    <p class="poem">百千家似围棋局，十二街如种菜畦<br><span>—— 白居易《登观音台望城》</span></p>
+    <div class="menu">
+      <button id="btn-continue" hidden>继续营造</button>
+      <button id="btn-start" class="primary">进入长安</button>
+      <button id="btn-help">营造指南</button>
+      <button id="btn-about">关于本项目</button>
+    </div>
+    <p class="version" id="title-note">以方块为砖瓦，以代码为绳墨 —— 程序化重建盛唐京华</p>
+  </div>
+</div>
+
+<!-- ══════════ 加载屏 ══════════ -->
+<div id="loading" class="screen" hidden>
+  <div class="load-box">
+    <div class="load-title">正在营建长安</div>
+    <div class="load-stage" id="load-stage">夯土筑墙</div>
+    <div class="bar"><div class="bar-fill" id="load-bar"></div></div>
+    <div class="load-tip" id="load-tip"></div>
+  </div>
+</div>
+
+<!-- ══════════ HUD ══════════ -->
+<div id="hud" hidden>
+  <div id="crosshair"></div>
+  <div id="debug" hidden></div>
+  <div id="poi-toast" hidden>
+    <div class="poi-name"></div>
+    <div class="poi-sub"></div>
+  </div>
+  <div id="hotbar"></div>
+  <div id="hint">E 物品栏 · J 长安图志 · M 地图 · F3 调试 · F1 隐藏界面 · Esc 菜单</div>
+  <canvas id="minimap" width="132" height="132" hidden></canvas>
+</div>
+
+<!-- ══════════ 物品栏（物品图鉴） ══════════ -->
+<div id="inventory" class="modal" hidden>
+  <div class="modal-box inv-box">
+    <div class="modal-head"><span class="modal-title">营造物材图鉴</span><button class="modal-close" data-close="inventory">✕</button></div>
+    <p class="modal-note">点击物材，置入当前手持栏位（滚轮 / 数字键 1-9 切换）</p>
+    <div id="inv-grid"></div>
+  </div>
+</div>
+
+<!-- ══════════ 长安图志 ══════════ -->
+<div id="journal" class="modal" hidden>
+  <div class="modal-box journal-box">
+    <div class="modal-head"><span class="modal-title">长安图志</span><button class="modal-close" data-close="journal">✕</button></div>
+    <p class="modal-note" id="journal-progress">已探访 0 / 0 处</p>
+    <div id="journal-list"></div>
+  </div>
+</div>
+
+<!-- ══════════ 营造指南 ══════════ -->
+<div id="help" class="modal" hidden>
+  <div class="modal-box help-box">
+    <div class="modal-head"><span class="modal-title">营造指南</span><button class="modal-close" data-close="help">✕</button></div>
+    <div class="help-cols">
+      <div>
+        <h3>行走江湖</h3>
+        <table class="keys">
+          <tr><td>W A S D</td><td>移动（面朝北为 W）</td></tr>
+          <tr><td>空格</td><td>跳跃 / 双击切换飞行</td></tr>
+          <tr><td>Shift</td><td>飞行时下降</td></tr>
+          <tr><td>Ctrl</td><td>疾行</td></tr>
+          <tr><td>鼠标</td><td>环顾四周（点击画面锁定指针）</td></tr>
+        </table>
+      </div>
+      <div>
+        <h3>营造之法</h3>
+        <table class="keys">
+          <tr><td>左键</td><td>挖掘方块（创造模式即时）</td></tr>
+          <tr><td>右键</td><td>放置手中物材</td></tr>
+          <tr><td>中键</td><td>采集所指方块</td></tr>
+          <tr><td>1-9 / 滚轮</td><td>切换手持物材</td></tr>
+          <tr><td>E</td><td>打开物材图鉴</td></tr>
+        </table>
+      </div>
+      <div>
+        <h3>游历之趣</h3>
+        <table class="keys">
+          <tr><td>J</td><td>长安图志（收集所见地标）</td></tr>
+          <tr><td>M</td><td>舆图（小地图）</td></tr>
+          <tr><td>F1</td><td>隐藏界面（取景留影）</td></tr>
+          <tr><td>F3</td><td>调试信息</td></tr>
+          <tr><td>Esc</td><td>菜单（时间/画质/存档）</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ 关于 ══════════ -->
+<div id="about" class="modal" hidden>
+  <div class="modal-box about-box">
+    <div class="modal-head"><span class="modal-title">关于本项目</span><button class="modal-close" data-close="about">✕</button></div>
+    <div class="about-text">
+      <p>《方块长安》以纯程序化生成的体素世界，致敬经典沙盒游戏的创造玩法，并将盛唐长安——那座人类中世纪最伟大的都城——在方块中重建。</p>
+      <p>城池以史料为纲：外郭城墙与十一门、朱雀大街、皇城宫城、大明宫含元殿、东市西市、大慈恩寺大雁塔、荐福寺小雁塔、青龙寺、玄都观、平康坊、曲江池……六十余坊、二十四胜迹，皆有本事可考。</p>
+      <p>全部纹理均为运行时程序化绘制，无任何外部素材；地形、城池、坊巷由确定性随机算法逐区块生成，可无限延展。项目代码与美术资产均为原创，与 Mojang / Microsoft 无关，仅致敬其开创的沙盒玩法。</p>
+      <p class="about-license">技术栈：Three.js · WebGL · 零依赖纯静态站点 · MIT 许可</p>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════ 暂停菜单 ══════════ -->
+<div id="pause" class="modal" hidden>
+  <div class="modal-box pause-box">
+    <div class="modal-head"><span class="modal-title">小憩片刻</span><button class="modal-close" data-close="pause">✕</button></div>
+    <div class="pause-cols">
+      <div class="pause-menu">
+        <button id="btn-resume" class="primary">继续游历</button>
+        <button id="btn-pause-help">营造指南</button>
+        <button id="btn-save-quit">保存并回到扉页</button>
+        <button id="btn-reset" class="danger">焚毁重建（清空存档）</button>
+      </div>
+      <div class="pause-settings">
+        <h3>营造细目</h3>
+        <label>视野距离 <span id="set-dist-val">7</span>
+          <input type="range" id="set-dist" min="4" max="12" step="1"></label>
+        <label>光影品质
+          <select id="set-quality">
+            <option value="high">高 · 软阴影 + 泛光</option>
+            <option value="mid">中 · 基础阴影</option>
+            <option value="low">低 · 关闭阴影</option>
+          </select></label>
+        <label>昼夜流速
+          <select id="set-timespeed">
+            <option value="0">驻景不移</option>
+            <option value="0.25">缓</option>
+            <option value="1">常（一小时约 35 秒）</option>
+            <option value="4">疾</option>
+          </select></label>
+        <label>时刻（拖动拨转日晷）<span id="set-time-val">辰时</span>
+          <input type="range" id="set-time" min="0" max="23.99" step="0.25"></label>
+        <label>视野角度 <span id="set-fov-val">75</span>
+          <input type="range" id="set-fov" min="55" max="100" step="1"></label>
+        <label>音量 <span id="set-vol-val">60</span>
+          <input type="range" id="set-vol" min="0" max="100" step="5"></label>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
